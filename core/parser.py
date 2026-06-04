@@ -11,9 +11,7 @@ from typing import List
 from core.models import DialogueLine, TranslationStatus
 
 
-# ------------------------------------------------------------------ #
 # Public API                                                           #
-# ------------------------------------------------------------------ #
 
 def parse_file(path: str | Path) -> List[DialogueLine]:
     """
@@ -45,9 +43,8 @@ def parse_file(path: str | Path) -> List[DialogueLine]:
         )
 
 
-# ------------------------------------------------------------------ #
 # JSON parser                                                          #
-# ------------------------------------------------------------------ #
+
 
 def _parse_json(path: Path) -> List[DialogueLine]:
     """
@@ -90,10 +87,7 @@ def _parse_json(path: Path) -> List[DialogueLine]:
 
     return lines
 
-
-# ------------------------------------------------------------------ #
 # CSV parser                                                           #
-# ------------------------------------------------------------------ #
 
 # Expected CSV columns (case-insensitive, order does not matter)
 _REQUIRED_CSV_COLUMNS = {"id", "speaker", "original_text"}
@@ -155,9 +149,7 @@ def _parse_csv(path: Path) -> List[DialogueLine]:
     return lines
 
 
-# ------------------------------------------------------------------ #
 # Convenience helpers                                                  #
-# ------------------------------------------------------------------ #
 
 def parse_json_string(json_str: str) -> List[DialogueLine]:
     """
