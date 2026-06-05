@@ -1,35 +1,36 @@
 """
 cli.py
-
 Command-line interface for Dialogue-Localisation-Tool.
 
-Provides commands:
-- parse   : display dialogue file in terminal
-- export  : export to CSV / XLSX / JSON
-- import  : merge translations back into source file
-- stats   : show translation progress
+Usage examples:
+    python cli.py parse data/example_dialogue.json
+    python cli.py export data/example_dialogue.json output.xlsx
+    python cli.py export data/example_dialogue.json output.csv
+    python cli.py import data/example_dialogue.json translations.csv
+    python cli.py import data/example_dialogue.json translations.csv --output updated.json
+    python cli.py stats data/example_dialogue.json
 """
 
 import argparse
 import sys
 from pathlib import Path
 
-from core.parser import parse_file, get_metadata
+from core.parser   import parse_file, get_metadata
 from core.exporter import export_file
 from core.importer import import_translations
 
 
-# Utility functions
+# Helpers
 
 def _print_header(title: str) -> None:
-    """Prints a simple section header in CLI output."""
+    """Print a formatted section header to the console."""
     print(f"\n{'─' * 50}")
     print(f"  {title}")
     print(f"{'─' * 50}")
 
 
 def _require_file(path: str, label: str) -> Path:
-    """Validates that a file exists; exits CLI if not found."""
+    """Validate that a file exists; exit with error if missing."""
     p = Path(path)
     if not p.exists():
         print(f"[ERROR] {label} not found: {p}")
@@ -37,30 +38,24 @@ def _require_file(path: str, label: str) -> Path:
     return p
 
 
-# CLI commands
+# Commands
 
 def cmd_parse(args: argparse.Namespace) -> None:
-    """Reads a dialogue file and prints formatted output."""
+    """Parse a dialogue file and print all lines to the console."""
     source = _require_file(args.source, "Source file")
-    lines = parse_file(source)
+    lines  = parse_file(source)
 
     meta = get_metadata(source)
-
     if meta:
         _print_header(f"{meta.get('game', 'Unknown')} — {meta.get('scene', '')}")
     else:
         _print_header(f"Parsed: {source.name}")
 
-    status_icons = {
-        "untranslated": "○",
-        "in_progress": "◑",
-        "done": "●",
-    }
-
     for line in lines:
-        icon = status_icons.get(line.status.value, "?")
-        print(f"  {icon} [{line.id}] {line.speaker}: {line.original_text}")
-
+        status_icon = {"untranslated": "○", "in_progress": "◑", "done": "●"}.get(
+            line.status.value, "?"
+        )
+        print(f"  {status_icon} [{line.id}] {line.speaker}: {line.original_text}")
         if line.translated_text:
             print(f"      → {line.translated_text}")
 
@@ -68,7 +63,7 @@ def cmd_parse(args: argparse.Namespace) -> None:
 
 
 def cmd_export(args: argparse.Namespace) -> None:
-    """Exports dialogue file into selected format."""
+    """Export a dialogue file to CSV, Excel, or JSON."""
     source = _require_file(args.source, "Source file")
     output = Path(args.output)
 
@@ -79,100 +74,112 @@ def cmd_export(args: argparse.Namespace) -> None:
 
 
 def cmd_import(args: argparse.Namespace) -> None:
-    """Imports translations and merges them into source file."""
-    source = _require_file(args.source, "Source file")
+    """Merge translations back into the source file."""
+    source      = _require_file(args.source,      "Source file")
     translation = _require_file(args.translation, "Translation file")
-    output = Path(args.output) if args.output else None
+    output      = Path(args.output) if args.output else None
 
     lines, report = import_translations(source, translation, output)
 
     _print_header("Import Report")
-    print(report.summary())
+    print(f"  {report.summary()}")
 
     if report.skipped:
-        print(f"\nSkipped ({report.skipped_count}):")
+        print(f"\n  Skipped IDs ({report.skipped_count}):")
         for id_ in report.skipped:
-            print(f"  - {id_}")
+            print(f"    - {id_}")
 
     if report.empty:
-        print(f"\nEmpty translations ({report.empty_count}):")
+        print(f"\n  Empty translations ({report.empty_count}):")
         for id_ in report.empty:
-            print(f"  - {id_}")
+            print(f"    - {id_}")
 
     print()
 
 
 def cmd_stats(args: argparse.Namespace) -> None:
-    """Displays translation progress statistics."""
+    """Show translation progress statistics for a dialogue file."""
     source = _require_file(args.source, "Source file")
-    lines = parse_file(source)
+    lines  = parse_file(source)
 
-    total = len(lines)
-    done = sum(1 for l in lines if l.status.value == "done")
-    in_progress = sum(1 for l in lines if l.status.value == "in_progress")
+    total        = len(lines)
+    done         = sum(1 for l in lines if l.status.value == "done")
+    in_progress  = sum(1 for l in lines if l.status.value == "in_progress")
     untranslated = sum(1 for l in lines if l.status.value == "untranslated")
 
-    percent = (done / total * 100) if total else 0
+    pct = (done / total * 100) if total else 0
 
     _print_header(f"Stats: {source.name}")
     print(f"  Total lines   : {total}")
-    print(f"  Done          : {done}")
-    print(f"  In progress   : {in_progress}")
-    print(f"  Untranslated  : {untranslated}")
-    print(f"  Progress      : {percent:.1f}%")
+    print(f"  ● Done        : {done}")
+    print(f"  ◑ In progress : {in_progress}")
+    print(f"  ○ Untranslated: {untranslated}")
+    print(f"  Progress      : {pct:.1f}%")
 
-    # Simple progress bar
-    bar_length = 30
-    filled = int(bar_length * done / total) if total else 0
-    bar = "█" * filled + "░" * (bar_length - filled)
-
-    print(f"\n  [{bar}] {percent:.1f}%\n")
+    # Visual progress bar
+    bar_len   = 30
+    filled    = int(bar_len * done / total) if total else 0
+    bar       = "█" * filled + "░" * (bar_len - filled)
+    print(f"\n  [{bar}] {pct:.1f}%\n")
 
 
 # Argument parser
 
 def build_parser() -> argparse.ArgumentParser:
-    """Builds CLI argument structure."""
+    """Create and configure the argument parser with all subcommands."""
     parser = argparse.ArgumentParser(
         prog="dialogue-tool",
         description="Dialogue Localisation Tool — parse, export, and import game dialogue.",
     )
-
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # parse command
-    p_parse = sub.add_parser("parse", help="Display dialogue file")
-    p_parse.add_argument("source")
+    # parse subcommand
+    p_parse = sub.add_parser("parse", help="Parse and display a dialogue file")
+    p_parse.add_argument("source", help="Path to .json or .csv dialogue file")
 
-    # export command
-    p_export = sub.add_parser("export", help="Export dialogue file")
-    p_export.add_argument("source")
-    p_export.add_argument("output")
+    # export subcommand
+    p_export = sub.add_parser("export", help="Export dialogue to CSV, Excel, or JSON")
+    p_export.add_argument("source", help="Path to source dialogue file")
+    p_export.add_argument("output", help="Output path (.csv / .xlsx / .json)")
 
-    # import command
-    p_import = sub.add_parser("import", help="Import translations")
-    p_import.add_argument("source")
-    p_import.add_argument("translation")
-    p_import.add_argument("--output", "-o", default=None)
+    # import subcommand
+    p_import = sub.add_parser("import", help="Import translations back into source file")
+    p_import.add_argument("source",      help="Path to original source dialogue file")
+    p_import.add_argument("translation", help="Path to translated file (.csv or .xlsx)")
+    p_import.add_argument("--output", "-o", default=None,
+                          help="Output path (default: overwrites source file)")
 
-    # stats command
-    p_stats = sub.add_parser("stats", help="Show progress stats")
-    p_stats.add_argument("source")
+    # stats subcommand
+    p_stats = sub.add_parser("stats", help="Show translation progress statistics")
+    p_stats.add_argument("source", help="Path to dialogue file")
 
     return parser
 
 
 # Entry point
 
+def cmd_gui(_args=None) -> None:
+    """Launch the graphical interface."""
+    from ui.main_window import launch
+    launch()
+
+
 def main() -> None:
-    parser = build_parser()
+    """Main entry point for the CLI tool."""
+    parser  = build_parser()
+
+    # Add 'gui' subcommand manually because build_parser doesn't include it
+    sub = parser._subparsers._actions[-1]
+    sub.add_parser("gui", help="Launch the graphical interface")
+
     args = parser.parse_args()
 
     commands = {
-        "parse": cmd_parse,
+        "parse":  cmd_parse,
         "export": cmd_export,
         "import": cmd_import,
-        "stats": cmd_stats,
+        "stats":  cmd_stats,
+        "gui":    cmd_gui,
     }
 
     commands[args.command](args)
