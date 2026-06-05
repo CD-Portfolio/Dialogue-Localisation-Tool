@@ -5,13 +5,18 @@ GUI for Dialogue-Localisation-Tool — built with tkinter + ttk.
 
 Layout:
     ┌─────────────────────────────────────────────┐
-    │  Toolbar  (Open · Export CSV · Export XLSX) │
+    │  Toolbar  (Open · Save · Export CSV/XLSX)   │
     ├──────┬──────────────────────────────────────┤
     │      │  Table: id / speaker / original /    │
     │ Side │         translated / context /status │
     │ bar  ├──────────────────────────────────────┤
     │stats │  Edit panel (selected line)          │
     └──────┴──────────────────────────────────────┘
+
+Hotkeys:
+    Ctrl+O        — Open file
+    Ctrl+S        — Save to source file
+    Ctrl+Return   — Save selected line edit
 """
 
 import tkinter as tk
@@ -27,28 +32,25 @@ from core.importer import import_translations
 
 # Colour palette
 
-BG          = "#1E2130"   # main background — dark navy
-BG2         = "#252840"   # panel background
-BG3         = "#2E3350"   # table row even
-ACCENT      = "#C9A84C"   # gold — KCD feels
-ACCENT2     = "#7B9EC9"   # steel blue
-FG          = "#E8E0D0"   # warm white text
-FG2         = "#9A9080"   # muted text
+BG          = "#1E2130"
+BG2         = "#252840"
+BG3         = "#2E3350"
+ACCENT      = "#C9A84C"
+ACCENT2     = "#7B9EC9"
+ACCENT_RED  = "#C94C4C"
+FG          = "#E8E0D0"
+FG2         = "#9A9080"
 
-ROW_DONE    = "#1E3A2A"   # dark green
-ROW_PROG    = "#3A3420"   # dark amber
-ROW_UNTRANS = "#2E2030"   # dark purple
+ROW_DONE    = "#1E3A2A"
+ROW_PROG    = "#3A3420"
+ROW_UNTRANS = "#2E2030"
 
-STATUS_COLOURS = {
-    "done":         ("#A8D8A8", ROW_DONE),
-    "in_progress":  ("#F0D080", ROW_PROG),
-    "untranslated": ("#C090C0", ROW_UNTRANS),
-}
+FONT_BODY  = ("Segoe UI", 10)
+FONT_BOLD  = ("Segoe UI", 10, "bold")
+FONT_MONO  = ("Consolas", 9)
 
-FONT_BODY   = ("Segoe UI",    10)
-FONT_BOLD   = ("Segoe UI",    10, "bold")
-FONT_TITLE  = ("Segoe UI",    13, "bold")
-FONT_MONO   = ("Consolas",    9)
+# Autosave interval in milliseconds (30 seconds)
+AUTOSAVE_INTERVAL = 30_000
 
 
 # Main window
@@ -59,105 +61,124 @@ class MainWindow:
         self.root  = root
         self.lines: List[DialogueLine] = []
         self.source_path: Optional[Path] = None
-        self._filter_var   = tk.StringVar(value="all")
-        self._search_var   = tk.StringVar()
+        self._unsaved: bool = False
+        self._autosave_job  = None
 
-        # FIXME: consider extracting table update into a separate method
+        self._filter_var = tk.StringVar(value="all")
+        self._search_var = tk.StringVar()
+        # Trigger table refresh on every search key press
         self._search_var.trace_add("write", lambda *_: self._refresh_table())
 
         self._setup_window()
         self._build_ui()
         self._apply_styles()
+        self._bind_hotkeys()
+        self._schedule_autosave()
 
-    # Window setup
+    # Window / hotkeys setup
 
     def _setup_window(self) -> None:
-        """Configure main window geometry and title."""
+        """Configure main window geometry and close protocol."""
         self.root.title("Dialogue Localisation Tool")
         self.root.geometry("1280x780")
         self.root.minsize(900, 600)
         self.root.configure(bg=BG)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         try:
             self.root.iconbitmap(default="")
         except Exception:
             pass  # icon is optional, continue
+
+    def _bind_hotkeys(self) -> None:
+        """Bind keyboard shortcuts for common actions."""
+        self.root.bind("<Control-o>",      lambda _: self._open_file())
+        self.root.bind("<Control-O>",      lambda _: self._open_file())
+        self.root.bind("<Control-s>",      lambda _: self._save_to_source())
+        self.root.bind("<Control-S>",      lambda _: self._save_to_source())
+        self.root.bind("<Control-Return>", lambda _: self._save_edit())
 
     # UI construction
 
     def _build_ui(self) -> None:
         """Assemble all UI components."""
         self._build_toolbar()
-
         content = tk.Frame(self.root, bg=BG)
-        content.pack(fill="both", expand=True, padx=0, pady=0)
-
+        content.pack(fill="both", expand=True)
         self._build_sidebar(content)
         self._build_main_area(content)
 
     def _build_toolbar(self) -> None:
-        """Create top toolbar with buttons and search field."""
+        """Create top toolbar with buttons, search field and status label."""
         bar = tk.Frame(self.root, bg=BG2, height=48)
         bar.pack(fill="x", side="top")
         bar.pack_propagate(False)
 
-        # Title
         tk.Label(
             bar, text="◈  DIALOGUE LOCALISATION TOOL",
             font=("Segoe UI", 11, "bold"), bg=BG2, fg=ACCENT,
         ).pack(side="left", padx=16, pady=12)
 
-        # Separator
         tk.Frame(bar, bg=ACCENT, width=2, height=24).pack(side="left", pady=12, padx=8)
 
         btn_cfg = dict(font=FONT_BOLD, bg=BG2, fg=FG, relief="flat",
                        activebackground=ACCENT, activeforeground=BG,
                        cursor="hand2", padx=12, pady=4, bd=0)
 
-        tk.Button(bar, text="📂  Open",        command=self._open_file,        **btn_cfg).pack(side="left", padx=2)
-        tk.Button(bar, text="⬇  Export CSV",  command=self._export_csv,       **btn_cfg).pack(side="left", padx=2)
-        tk.Button(bar, text="⬇  Export XLSX", command=self._export_xlsx,      **btn_cfg).pack(side="left", padx=2)
-        tk.Button(bar, text="⬆  Import",      command=self._import_file,      **btn_cfg).pack(side="left", padx=2)
+        tk.Button(bar, text="📂  Open  Ctrl+O",   command=self._open_file,    **btn_cfg).pack(side="left", padx=2)
 
-        # Search box aligned to the right
+        self._save_btn = tk.Button(
+            bar, text="💾  Save  Ctrl+S",
+            command=self._save_to_source,
+            font=FONT_BOLD, bg=BG2, fg=FG2, relief="flat",
+            activebackground=ACCENT, activeforeground=BG,
+            cursor="hand2", padx=12, pady=4, bd=0,
+        )
+        self._save_btn.pack(side="left", padx=2)
+
+        tk.Button(bar, text="⬇  Export CSV",  command=self._export_csv,  **btn_cfg).pack(side="left", padx=2)
+        tk.Button(bar, text="⬇  Export XLSX", command=self._export_xlsx, **btn_cfg).pack(side="left", padx=2)
+        tk.Button(bar, text="⬆  Import",      command=self._import_file, **btn_cfg).pack(side="left", padx=2)
+
+        # Status label (autosave feedback) — right side
+        self._status_bar = tk.Label(
+            bar, text="", font=("Segoe UI", 9), bg=BG2, fg=FG2,
+        )
+        self._status_bar.pack(side="right", padx=16)
+
+        # Search
         tk.Label(bar, text="🔍", bg=BG2, fg=FG2, font=FONT_BODY).pack(side="right", padx=(0, 4))
-        search_entry = tk.Entry(
+        tk.Entry(
             bar, textvariable=self._search_var,
             font=FONT_BODY, bg=BG3, fg=FG, insertbackground=ACCENT,
             relief="flat", width=22, bd=4,
-        )
-        search_entry.pack(side="right", padx=(0, 12), pady=10)
+        ).pack(side="right", padx=(0, 12), pady=10)
         tk.Label(bar, text="Search:", bg=BG2, fg=FG2, font=FONT_BODY).pack(side="right")
 
     def _build_sidebar(self, parent: tk.Frame) -> None:
         """Build left panel with filters, statistics and progress bar."""
         side = tk.Frame(parent, bg=BG2, width=190)
-        side.pack(side="left", fill="y", padx=(0, 0))
+        side.pack(side="left", fill="y")
         side.pack_propagate(False)
 
         tk.Label(side, text="FILTER", font=("Segoe UI", 8, "bold"),
                  bg=BG2, fg=FG2).pack(anchor="w", padx=16, pady=(16, 4))
 
-        filters = [
-            ("all",          "All lines",      FG),
-            ("untranslated", "○  Untranslated", "#C090C0"),
-            ("in_progress",  "◑  In Progress",  "#F0D080"),
-            ("done",         "●  Done",         "#A8D8A8"),
-        ]
-        for value, label, colour in filters:
-            rb = tk.Radiobutton(
+        for value, label, colour in [
+            ("all",          "All lines",       FG),
+            ("untranslated", "○  Untranslated",  "#C090C0"),
+            ("in_progress",  "◑  In Progress",   "#F0D080"),
+            ("done",         "●  Done",          "#A8D8A8"),
+        ]:
+            tk.Radiobutton(
                 side, text=label, value=value, variable=self._filter_var,
                 command=self._refresh_table,
                 font=FONT_BODY, bg=BG2, fg=colour,
                 selectcolor=BG, activebackground=BG2,
                 activeforeground=ACCENT, relief="flat",
-                indicatoron=True,
-            )
-            rb.pack(anchor="w", padx=16, pady=2)
+            ).pack(anchor="w", padx=16, pady=2)
 
-        # Divider
         tk.Frame(side, bg=BG3, height=1).pack(fill="x", padx=12, pady=12)
 
-        # Statistics block
         tk.Label(side, text="PROGRESS", font=("Segoe UI", 8, "bold"),
                  bg=BG2, fg=FG2).pack(anchor="w", padx=16, pady=(0, 8))
 
@@ -171,45 +192,48 @@ class MainWindow:
             lbl.pack(side="right")
             self._stat_labels[key] = lbl
 
-        # Progress bar (custom Canvas because ttk.Progressbar had colour issues)
         tk.Frame(side, bg=BG3, height=1).pack(fill="x", padx=12, pady=12)
         tk.Label(side, text="COMPLETION", font=("Segoe UI", 8, "bold"),
                  bg=BG2, fg=FG2).pack(anchor="w", padx=16, pady=(0, 6))
         self._progress_canvas = tk.Canvas(side, bg=BG2, height=16,
                                           highlightthickness=0, bd=0)
         self._progress_canvas.pack(fill="x", padx=16, pady=(0, 4))
-        self._pct_label = tk.Label(side, text="0%", font=FONT_BOLD,
-                                   bg=BG2, fg=ACCENT)
+        self._pct_label = tk.Label(side, text="0%", font=FONT_BOLD, bg=BG2, fg=ACCENT)
         self._pct_label.pack(anchor="w", padx=16)
+
+        # Autosave indicator
+        tk.Frame(side, bg=BG3, height=1).pack(fill="x", padx=12, pady=12)
+        tk.Label(side, text="AUTOSAVE", font=("Segoe UI", 8, "bold"),
+                 bg=BG2, fg=FG2).pack(anchor="w", padx=16, pady=(0, 4))
+        self._autosave_label = tk.Label(
+            side, text="Off (no file)", font=("Segoe UI", 9),
+            bg=BG2, fg=FG2, wraplength=160, justify="left",
+        )
+        self._autosave_label.pack(anchor="w", padx=16)
 
     def _build_main_area(self, parent: tk.Frame) -> None:
         """Build central table and bottom edit panel."""
         main = tk.Frame(parent, bg=BG)
         main.pack(side="left", fill="both", expand=True)
 
-        # Table frame
         table_frame = tk.Frame(main, bg=BG)
-        table_frame.pack(fill="both", expand=True, padx=0, pady=0)
+        table_frame.pack(fill="both", expand=True)
 
         columns = ("id", "speaker", "original_text", "translated_text", "status")
-        self.tree = ttk.Treeview(
-            table_frame, columns=columns, show="headings",
-            selectmode="browse",
-        )
+        self.tree = ttk.Treeview(table_frame, columns=columns,
+                                  show="headings", selectmode="browse")
 
-        col_cfg = [
-            ("id",              "ID",              100),
-            ("speaker",         "Speaker",         110),
-            ("original_text",   "Original",        320),
-            ("translated_text", "Translation",     320),
-            ("status",          "Status",          100),
-        ]
-        for col_id, heading, width in col_cfg:
+        for col_id, heading, width in [
+            ("id",              "ID",          100),
+            ("speaker",         "Speaker",     110),
+            ("original_text",   "Original",    320),
+            ("translated_text", "Translation", 320),
+            ("status",          "Status",      100),
+        ]:
             self.tree.heading(col_id, text=heading,
                               command=lambda c=col_id: self._sort_by(c))
             self.tree.column(col_id, width=width, minwidth=60, anchor="w")
 
-        # Scrollbars
         vsb = ttk.Scrollbar(table_frame, orient="vertical",   command=self.tree.yview)
         hsb = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
@@ -221,7 +245,6 @@ class MainWindow:
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.tree.bind("<Double-1>",         self._on_double_click)
 
-        # Edit panel
         self._build_edit_panel(main)
 
     def _build_edit_panel(self, parent: tk.Frame) -> None:
@@ -230,15 +253,15 @@ class MainWindow:
         panel.pack(fill="x", side="bottom")
         panel.pack_propagate(False)
 
-        tk.Label(panel, text="EDIT SELECTED LINE", font=("Segoe UI", 8, "bold"),
-                 bg=BG2, fg=FG2).pack(anchor="w", padx=16, pady=(10, 4))
+        tk.Label(panel, text="EDIT SELECTED LINE  (Ctrl+Enter to save)",
+                 font=("Segoe UI", 8, "bold"), bg=BG2, fg=FG2
+                 ).pack(anchor="w", padx=16, pady=(10, 4))
 
         fields = tk.Frame(panel, bg=BG2)
         fields.pack(fill="both", expand=True, padx=16, pady=(0, 8))
         fields.columnconfigure(1, weight=1)
         fields.columnconfigure(3, weight=1)
 
-        # Original (read‑only)
         tk.Label(fields, text="Original:", font=FONT_BOLD, bg=BG2,
                  fg=FG2).grid(row=0, column=0, sticky="nw", padx=(0, 8), pady=2)
         self._orig_text = tk.Text(fields, height=3, font=FONT_BODY, bg=BG3,
@@ -246,7 +269,6 @@ class MainWindow:
                                   state="disabled", insertbackground=ACCENT)
         self._orig_text.grid(row=0, column=1, sticky="ew", padx=(0, 16), pady=2)
 
-        # Translation (editable)
         tk.Label(fields, text="Translation:", font=FONT_BOLD, bg=BG2,
                  fg=FG).grid(row=0, column=2, sticky="nw", padx=(0, 8), pady=2)
         self._trans_text = tk.Text(fields, height=3, font=FONT_BODY, bg=BG3,
@@ -254,14 +276,12 @@ class MainWindow:
                                    insertbackground=ACCENT)
         self._trans_text.grid(row=0, column=3, sticky="ew", pady=2)
 
-        # Context + Status row
         tk.Label(fields, text="Context:", font=FONT_BOLD, bg=BG2,
                  fg=FG2).grid(row=1, column=0, sticky="nw", padx=(0, 8), pady=4)
         self._ctx_label = tk.Label(fields, text="", font=FONT_BODY, bg=BG2,
                                    fg=FG2, wraplength=380, justify="left")
         self._ctx_label.grid(row=1, column=1, sticky="w", pady=4)
 
-        # Status selector + Save button
         ctrl = tk.Frame(fields, bg=BG2)
         ctrl.grid(row=1, column=2, columnspan=2, sticky="e", pady=4)
 
@@ -273,12 +293,11 @@ class MainWindow:
             tk.Radiobutton(
                 ctrl, text=label, value=val, variable=self._status_var,
                 font=FONT_BODY, bg=BG2, fg=FG, selectcolor=BG,
-                activebackground=BG2, activeforeground=ACCENT,
-                relief="flat",
+                activebackground=BG2, activeforeground=ACCENT, relief="flat",
             ).pack(side="left", padx=4)
 
         tk.Button(
-            ctrl, text="💾  Save", command=self._save_edit,
+            ctrl, text="💾  Save  Ctrl+↵", command=self._save_edit,
             font=FONT_BOLD, bg=ACCENT, fg=BG, relief="flat",
             activebackground=FG, activeforeground=BG,
             cursor="hand2", padx=14, pady=4,
@@ -289,8 +308,7 @@ class MainWindow:
     def _apply_styles(self) -> None:
         """Apply custom ttk styles and row colour tags."""
         style = ttk.Style()
-        style.theme_use("clam")  # 'clam' required for dark theme
-
+        style.theme_use("clam")
         style.configure("Treeview",
                         background=BG, foreground=FG,
                         fieldbackground=BG, borderwidth=0,
@@ -303,15 +321,10 @@ class MainWindow:
                   foreground=[("selected", BG)])
         style.map("Treeview.Heading",
                   background=[("active", BG3)])
-
         style.configure("Vertical.TScrollbar",
-                        background=BG3, troughcolor=BG,
-                        arrowcolor=FG2, borderwidth=0)
+                        background=BG3, troughcolor=BG, arrowcolor=FG2, borderwidth=0)
         style.configure("Horizontal.TScrollbar",
-                        background=BG3, troughcolor=BG,
-                        arrowcolor=FG2, borderwidth=0)
-
-        # Row colour tags
+                        background=BG3, troughcolor=BG, arrowcolor=FG2, borderwidth=0)
         self.tree.tag_configure("done",         background=ROW_DONE)
         self.tree.tag_configure("in_progress",  background=ROW_PROG)
         self.tree.tag_configure("untranslated", background=ROW_UNTRANS)
@@ -320,6 +333,13 @@ class MainWindow:
 
     def _open_file(self) -> None:
         """Load dialogue file from disk and refresh UI."""
+        if self._unsaved and self.source_path:
+            if not messagebox.askyesno(
+                "Unsaved changes",
+                "You have unsaved changes. Open a new file anyway?"
+            ):
+                return
+
         path = filedialog.askopenfilename(
             title="Open Dialogue File",
             filetypes=[("Dialogue files", "*.json *.csv"),
@@ -331,17 +351,19 @@ class MainWindow:
             self.source_path = Path(path)
             self.lines       = parse_file(self.source_path)
             meta             = get_metadata(self.source_path)
-            scene            = f"{meta.get('game', '')} — {meta.get('scene', '')}" if meta else self.source_path.name
-            self.root.title(f"Dialogue Localisation Tool  ·  {scene}")
+            scene = (f"{meta.get('game', '')} — {meta.get('scene', '')}"
+                     if meta else self.source_path.name)
+            self._set_title(scene, dirty=False)
             self._refresh_table()
             self._refresh_stats()
+            self._update_autosave_label()
+            self._set_status(f"Opened: {self.source_path.name}")
         except Exception as e:
             messagebox.showerror("Error loading file", str(e))
 
     def _refresh_table(self, *_) -> None:
         """Re‑populate the treeview according to current filter and search."""
         self.tree.delete(*self.tree.get_children())
-
         filter_val  = self._filter_var.get()
         search_term = self._search_var.get().lower().strip()
 
@@ -352,10 +374,8 @@ class MainWindow:
                 line.id + line.speaker + line.original_text + line.translated_text
             ).lower():
                 continue
-
             self.tree.insert(
-                "", "end",
-                iid=line.id,
+                "", "end", iid=line.id,
                 values=(line.id, line.speaker, line.original_text,
                         line.translated_text or "—", line.status.value),
                 tags=(line.status.value,),
@@ -395,21 +415,13 @@ class MainWindow:
         line = self._get_line(sel[0])
         if not line:
             return
-
-        # Original (read‑only)
         self._orig_text.config(state="normal")
         self._orig_text.delete("1.0", "end")
         self._orig_text.insert("1.0", line.original_text)
         self._orig_text.config(state="disabled")
-
-        # Translation
         self._trans_text.delete("1.0", "end")
         self._trans_text.insert("1.0", line.translated_text or "")
-
-        # Context
         self._ctx_label.config(text=line.context or "—")
-
-        # Status
         self._status_var.set(line.status.value)
 
     def _on_double_click(self, _event=None) -> None:
@@ -423,18 +435,13 @@ class MainWindow:
         if not sel:
             messagebox.showinfo("No selection", "Please select a line to save.")
             return
-
         line = self._get_line(sel[0])
         if not line:
             return
 
-        new_text   = self._trans_text.get("1.0", "end").strip()
-        new_status = TranslationStatus(self._status_var.get())
+        line.translated_text = self._trans_text.get("1.0", "end").strip()
+        line.status          = TranslationStatus(self._status_var.get())
 
-        line.translated_text = new_text
-        line.status          = new_status
-
-        # Update treeview row
         self.tree.item(
             sel[0],
             values=(line.id, line.speaker, line.original_text,
@@ -442,10 +449,105 @@ class MainWindow:
             tags=(line.status.value,),
         )
         self._refresh_stats()
+        self._mark_unsaved()
 
     def _get_line(self, line_id: str) -> Optional[DialogueLine]:
         """Retrieve DialogueLine by its ID."""
         return next((l for l in self.lines if l.id == line_id), None)
+
+    # Save to source
+
+    def _save_to_source(self) -> None:
+        """Save current data directly to the source file (overwrite)."""
+        if not self.source_path:
+            messagebox.showwarning("No file open", "Open a dialogue file first.")
+            return
+        if not self.lines:
+            return
+        try:
+            export_file(self.lines, self.source_path)
+            self._unsaved = False
+            self._set_title_clean()
+            self._save_btn.config(fg=FG2)
+            self._set_status(f"Saved — {self.source_path.name}")
+        except Exception as e:
+            messagebox.showerror("Save error", str(e))
+
+    def _mark_unsaved(self) -> None:
+        """Mark that there are unsaved changes and update UI accordingly."""
+        self._unsaved = True
+        self._save_btn.config(fg=ACCENT)
+        self._set_title_dirty()
+
+    def _set_title(self, scene: str, dirty: bool = False) -> None:
+        """Set window title with scene name and dirty marker."""
+        self._scene_name = scene
+        marker = " ●" if dirty else ""
+        self.root.title(f"Dialogue Localisation Tool  ·  {scene}{marker}")
+
+    def _set_title_dirty(self) -> None:
+        """Add a dot to title to indicate unsaved changes."""
+        title = self.root.title()
+        if not title.endswith(" ●"):
+            self.root.title(title + " ●")
+
+    def _set_title_clean(self) -> None:
+        """Remove the dirty marker from title."""
+        self.root.title(self.root.title().removesuffix(" ●"))
+
+    def _set_status(self, msg: str) -> None:
+        """Show a temporary status message in the toolbar."""
+        self._status_bar.config(text=msg)
+        self.root.after(4000, lambda: self._status_bar.config(text=""))
+
+    # Autosave
+
+    def _schedule_autosave(self) -> None:
+        """Start the periodic autosave timer."""
+        self._autosave_job = self.root.after(AUTOSAVE_INTERVAL, self._autosave_tick)
+
+    def _autosave_tick(self) -> None:
+        """Perform autosave if there are unsaved changes and a file is open."""
+        if self._unsaved and self.source_path:
+            try:
+                export_file(self.lines, self.source_path)
+                self._unsaved = False
+                self._set_title_clean()
+                self._save_btn.config(fg=FG2)
+                self._update_autosave_label(saved=True)
+                self._set_status("Autosaved ✓")
+            except Exception:
+                # Silent fail — user can still Ctrl+S manually
+                pass
+        self._schedule_autosave()
+
+    def _update_autosave_label(self, saved: bool = False) -> None:
+        """Update autosave status text in sidebar."""
+        if not self.source_path:
+            self._autosave_label.config(text="Off (no file)", fg=FG2)
+        elif saved:
+            self._autosave_label.config(text="✓ Autosaved", fg="#A8D8A8")
+        else:
+            self._autosave_label.config(
+                text=f"Every 30s\n→ {self.source_path.name}", fg=FG2
+            )
+
+    # Close handler
+
+    def _on_close(self) -> None:
+        """Handle window close: check for unsaved changes and cancel autosave."""
+        if self._unsaved and self.source_path:
+            answer = messagebox.askyesnocancel(
+                "Unsaved changes",
+                "You have unsaved changes.\n\nSave before closing?",
+            )
+            if answer is None:    # Cancel
+                return
+            if answer:            # Yes — save then close
+                self._save_to_source()
+        if self._autosave_job:
+            self.root.after_cancel(self._autosave_job)
+        self.root.destroy()
 
     # Sorting
 
@@ -483,7 +585,8 @@ class MainWindow:
             return
         try:
             export_file(self.lines, path)
-            messagebox.showinfo("Export complete", f"Exported {len(self.lines)} lines to:\n{path}")
+            messagebox.showinfo("Export complete",
+                                f"Exported {len(self.lines)} lines to:\n{path}")
         except Exception as e:
             messagebox.showerror("Export error", str(e))
 
@@ -503,16 +606,18 @@ class MainWindow:
             self.lines, report = import_translations(self.source_path, path)
             self._refresh_table()
             self._refresh_stats()
+            self._mark_unsaved()
             messagebox.showinfo("Import complete", report.summary())
         except Exception as e:
             messagebox.showerror("Import error", str(e))
+
 
 # Entry point
 
 def launch() -> None:
     """Launch the main application window."""
     root = tk.Tk()
-    app  = MainWindow(root)
+    MainWindow(root)
     root.mainloop()
 
 
