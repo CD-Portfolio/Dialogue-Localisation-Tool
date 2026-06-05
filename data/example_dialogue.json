@@ -1,1 +1,57 @@
-
+{
+  "metadata": {
+    "game":    "Kingdom Come: Deliverance",
+    "scene":   "Skalitz_Intro",
+    "version": "1.0"
+  },
+  "lines": [
+    {
+      "id":           "skalitz_001",
+      "speaker":      "Henry",
+      "original_text": "Father, the sword's almost done, isn't it?",
+      "context":       "Henry talks to his blacksmith father Martin in their home at Skalitz, early morning."
+    },
+    {
+      "id":           "skalitz_002",
+      "speaker":      "Martin",
+      "original_text": "Aye, just needs a proper edge. Hand me the whetstone.",
+      "context":       "Martin is focused on his work, not looking up."
+    },
+    {
+      "id":           "skalitz_003",
+      "speaker":      "Henry",
+      "original_text": "Who's it for? Must be someone important if Sir Radzig ordered it himself.",
+      "context":       "Henry is curious — this is a significant commission."
+    },
+    {
+      "id":           "skalitz_004",
+      "speaker":      "Martin",
+      "original_text": "Mind your tongue, boy. A smith doesn't ask questions. He delivers good work.",
+      "context":       "Martin gives Henry a sharp look before returning to the blade."
+    },
+    {
+      "id":           "skalitz_005",
+      "speaker":      "Theresa",
+      "original_text": "Henry! Are you helping your father or just standing around again?",
+      "context":       "Theresa calls from the doorway, carrying water from the well."
+    },
+    {
+      "id":           "skalitz_006",
+      "speaker":      "Henry",
+      "original_text": "I'm helping. Mostly.",
+      "context":       "Henry grins. Theresa rolls her eyes."
+    },
+    {
+      "id":           "skalitz_007",
+      "speaker":      "Nightingale",
+      "original_text": "The village will burn before nightfall. Get the boy out.",
+      "context":       "Nightingale whispers to an unknown figure outside the forge. Henry does not hear this."
+    },
+    {
+      "id":           "skalitz_008",
+      "speaker":      "Hans Capon",
+      "original_text": "I told you Skalitz was a miserable hole. Nobody listens to me.",
+      "context":       "Hans Capon mutters to his manservant as their horses pass through the village gate."
+    }
+  ]
+}
