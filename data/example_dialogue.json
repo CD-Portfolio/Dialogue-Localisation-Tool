@@ -6,7 +6,7 @@
       "original_text": "Father, the sword's almost done, isn't it?",
       "translated_text": "Отец, меч почти закончен, не так ли?",
       "context": "Henry talks to his blacksmith father Martin in their home at Skalitz, early morning.",
-      "status": "untranslated"
+      "status": "done"
     },
     {
       "id": "skalitz_002",
@@ -14,7 +14,7 @@
       "original_text": "Aye, just needs a proper edge. Hand me the whetstone.",
       "translated_text": "",
       "context": "Martin is focused on his work, not looking up.",
-      "status": "untranslated"
+      "status": "in_progress"
     },
     {
       "id": "skalitz_003",
