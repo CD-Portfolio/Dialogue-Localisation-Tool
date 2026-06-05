@@ -1,6 +1,11 @@
 """
 core/parser.py
-Parse JSON and CSV dialogue files into a list of DialogueLine objects.
+
+Parses dialogue files into a list of DialogueLine objects.
+
+Supported formats:
+- JSON (native project format with metadata + lines)
+- CSV (external tools / spreadsheet export)
 """
 
 import csv
@@ -11,20 +16,22 @@ from typing import List
 from core.models import DialogueLine, TranslationStatus
 
 
-# Public API                                                           #
+# Public API
 
 def parse_file(path: str | Path) -> List[DialogueLine]:
     """
-    Auto-detect format by extension and parse into DialogueLine list.
+    Parses a file into DialogueLine objects.
 
-    Supported formats:
-        .json  —  our native format  (metadata + lines array)
-        .csv   —  flat spreadsheet export / external CAT tool output
+    Format is detected by file extension.
+
+    Supported:
+    - .json
+    - .csv
 
     Raises:
-        FileNotFoundError  — if the file does not exist
-        ValueError         — if the extension is not supported
-        KeyError           — if a required field is missing in the file
+        FileNotFoundError — file does not exist
+        ValueError        — unsupported extension
+        KeyError          — invalid or incomplete structure
     """
     path = Path(path)
 
@@ -35,34 +42,22 @@ def parse_file(path: str | Path) -> List[DialogueLine]:
 
     if ext == ".json":
         return _parse_json(path)
-    elif ext == ".csv":
+    if ext == ".csv":
         return _parse_csv(path)
-    else:
-        raise ValueError(
-            f"Unsupported file format: '{ext}'. Expected .json or .csv"
-        )
+
+    raise ValueError(f"Unsupported format: '{ext}'")
 
 
-# JSON parser                                                          #
-
+# JSON parsing
 
 def _parse_json(path: Path) -> List[DialogueLine]:
     """
-    Parse our native JSON format:
+    Parses native JSON dialogue format.
 
+    Expected structure:
     {
-        "metadata": { ... },   <- optional
-        "lines": [
-            {
-                "id":           "skalitz_001",
-                "speaker":      "Henry",
-                "original_text": "...",
-                "translated_text": "",   <- optional
-                "context":      "...",   <- optional
-                "status":       "untranslated"  <- optional
-            },
-            ...
-        ]
+        "metadata": {...},
+        "lines": [ ... ]
     }
     """
     with path.open(encoding="utf-8") as f:
@@ -70,105 +65,105 @@ def _parse_json(path: Path) -> List[DialogueLine]:
 
     raw_lines = data.get("lines")
     if raw_lines is None:
-        raise KeyError(
-            "JSON file is missing the required 'lines' array. "
-            "Check the file format matches the expected structure."
-        )
+        raise KeyError("Missing required 'lines' field in JSON")
 
     lines: List[DialogueLine] = []
+
     for i, entry in enumerate(raw_lines):
         try:
-            line = DialogueLine.from_dict(entry)
+            lines.append(DialogueLine.from_dict(entry))
         except KeyError as e:
             raise KeyError(
-                f"Missing required field {e} in line #{i} of {path.name}"
+                f"Invalid line structure at index {i} in {path.name}"
             ) from e
-        lines.append(line)
 
     return lines
 
-# CSV parser                                                           #
 
-# Expected CSV columns (case-insensitive, order does not matter)
+# CSV parsing
+
 _REQUIRED_CSV_COLUMNS = {"id", "speaker", "original_text"}
-_OPTIONAL_CSV_COLUMNS = {"translated_text", "context", "status"}
 
 
 def _parse_csv(path: Path) -> List[DialogueLine]:
     """
-    Parse a flat CSV file with the following columns:
+    Parses flat CSV dialogue export.
 
-        id, speaker, original_text[, translated_text, context, status]
+    Required columns:
+    - id
+    - speaker
+    - original_text
 
-    The header row is required. Extra columns are silently ignored.
+    Optional:
+    - translated_text
+    - context
+    - status
     """
     with path.open(encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
 
-        # Normalise header names to lowercase for comparison
-        if reader.fieldnames is None:
-            raise ValueError(f"CSV file appears to be empty: {path.name}")
+        if not reader.fieldnames:
+            raise ValueError(f"Empty CSV file: {path.name}")
 
-        actual_columns = {col.strip().lower() for col in reader.fieldnames}
-        missing = _REQUIRED_CSV_COLUMNS - actual_columns
+        columns = {c.strip().lower() for c in reader.fieldnames}
+        missing = _REQUIRED_CSV_COLUMNS - columns
+
         if missing:
-            raise KeyError(
-                f"CSV is missing required column(s): {missing}. "
-                f"Found columns: {actual_columns}"
-            )
+            raise KeyError(f"Missing columns: {missing}")
 
         lines: List[DialogueLine] = []
+
         for i, row in enumerate(reader):
-            # Normalise keys to lowercase and strip whitespace
-            row = {k.strip().lower(): v.strip() for k, v in row.items()}
+            row = {k.strip().lower(): (v.strip() if v else "") for k, v in row.items()}
+
+            status_raw = row.get("status", TranslationStatus.UNTRANSLATED.value)
 
             try:
-                status_raw = row.get("status", TranslationStatus.UNTRANSLATED.value)
-                # Guard against invalid status values in the CSV
-                try:
-                    status = TranslationStatus(status_raw)
-                except ValueError:
-                    status = TranslationStatus.UNTRANSLATED
+                status = TranslationStatus(status_raw)
+            except ValueError:
+                status = TranslationStatus.UNTRANSLATED
 
-                line = DialogueLine(
-                    id              = row["id"],
-                    speaker         = row["speaker"],
-                    original_text   = row["original_text"],
-                    translated_text = row.get("translated_text", ""),
-                    context         = row.get("context", ""),
-                    status          = status,
+            try:
+                lines.append(
+                    DialogueLine(
+                        id=row["id"],
+                        speaker=row["speaker"],
+                        original_text=row["original_text"],
+                        translated_text=row.get("translated_text", ""),
+                        context=row.get("context", ""),
+                        status=status,
+                    )
                 )
             except KeyError as e:
                 raise KeyError(
-                    f"Missing required field {e} in CSV row #{i + 2} "  # +2: 1-based + header row
-                    f"of {path.name}"
+                    f"Incomplete row {i + 2} in {path.name}"
                 ) from e
-
-            lines.append(line)
 
     return lines
 
 
-# Convenience helpers                                                  #
+# Helpers
 
 def parse_json_string(json_str: str) -> List[DialogueLine]:
     """
-    Parse a raw JSON string instead of a file.
-    Useful for unit tests and in-memory operations.
+    Parses JSON string into DialogueLine list.
+
+    Intended for tests or in-memory usage.
     """
     data = json.loads(json_str)
-    raw_lines = data.get("lines", [])
-    return [DialogueLine.from_dict(entry) for entry in raw_lines]
+    return [DialogueLine.from_dict(x) for x in data.get("lines", [])]
 
 
 def get_metadata(path: str | Path) -> dict:
     """
-    Extract the metadata block from a JSON dialogue file.
-    Returns an empty dict if there is no metadata or the file is CSV.
+    Returns metadata block from JSON file.
+
+    CSV files always return empty dict.
     """
     path = Path(path)
+
     if path.suffix.lower() != ".json":
         return {}
+
     with path.open(encoding="utf-8") as f:
-        data = json.load(f)
-    return data.get("metadata", {})
+        return json.load(f).get("metadata", {})
