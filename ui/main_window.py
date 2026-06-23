@@ -3,24 +3,16 @@ ui/main_window.py
 
 GUI for Dialogue-Localisation-Tool — built with tkinter + ttk.
 
-Layout:
-    ┌─────────────────────────────────────────────────┐
-    │  Toolbar  (Open · Save · Export CSV/XLSX)       │
-    ├────────────┬────────────────────────────────────┤
-    │            │  Table: id / speaker / original /  │
-    │  Sidebar   │         translated / status        │
-    │  ─────     ├────────────────────────────────────┤
-    │  FILES     │  Edit panel (selected line)        │
-    │  FILTER    │                                    │
-    │  PROGRESS  │                                    │
-    └────────────┴────────────────────────────────────┘
-
 Hotkeys:
     Ctrl+O        — Open file
     Ctrl+S        — Save active file
     Ctrl+Return   — Save selected line edit
     Ctrl+D        — Toggle dark / light mode
 """
+import sys
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
@@ -31,11 +23,6 @@ from core.models   import DialogueLine, TranslationStatus
 from core.parser   import parse_file, get_metadata
 from core.exporter import export_file
 from core.importer import import_translations
-
-
-# ── Palettes ──────────────────────────────────────────────────────────────────
-# Dark  → coal backgrounds, gold accent  (WarHorse studio aesthetic)
-# Light → warm off-whites, muted gold accent
 
 _DARK = dict(
     BG="#0E0F11",   BG2="#16181C",  BG3="#1E2128",  BG4="#252830",
