@@ -15,14 +15,14 @@ Python-based localisation tool for game dialogue files. Supports JSON/CSV parsin
 - data/ - sample or working data
 - tests/ - automated tests
 - cli.py - command-line interface
-- main.py - application entry point
+- ui/main_window.py - GUI application entry point
 
 ## Getting Started
 Install dependencies:
 pip install -r requirements.txt
 
 Run the application:
-python main.py
+python ui/main_window.py
 
 Run the CLI:
 python cli.py --help
