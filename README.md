@@ -6,7 +6,7 @@ Python-based localisation tool for game dialogue files. Supports JSON/CSV parsin
 - Parse dialogue files in JSON and CSV formats
 - Translation workflow for game dialogue lines
 - Export results to Excel and CSV
-- Command-line interface in cli.py and application entry point in main.py
+- Command-line interface in cli.py and GUI entry point in ui/main_window.py
 - Modular structure with core logic, UI and tests separated
 
 ## Project Structure
