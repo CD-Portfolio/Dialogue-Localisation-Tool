@@ -178,7 +178,7 @@ def test_unsupported_extension(tmp_path):
     bad_file = tmp_path / "dialogue.txt"
     bad_file.write_text("something")
 
-    with pytest.raises(ValueError, match="Unsupported file format"):
+    with pytest.raises(ValueError, match=r"Unsupported format: '\.txt'"):
         parse_file(bad_file)
 
 

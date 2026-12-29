@@ -15,7 +15,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from core.parser   import parse_file, get_metadata
+from core.parser   import parse_file, parse_file_with_metadata
 from core.exporter import export_file
 from core.importer import import_translations
 
@@ -43,9 +43,8 @@ def _require_file(path: str, label: str) -> Path:
 def cmd_parse(args: argparse.Namespace) -> None:
     """Parse a dialogue file and print all lines to the console."""
     source = _require_file(args.source, "Source file")
-    lines  = parse_file(source)
+    lines, meta = parse_file_with_metadata(source)
 
-    meta = get_metadata(source)
     if meta:
         _print_header(f"{meta.get('game', 'Unknown')} — {meta.get('scene', '')}")
     else:
@@ -67,8 +66,8 @@ def cmd_export(args: argparse.Namespace) -> None:
     source = _require_file(args.source, "Source file")
     output = Path(args.output)
 
-    lines = parse_file(source)
-    export_file(lines, output)
+    lines, meta = parse_file_with_metadata(source)
+    export_file(lines, output, metadata=meta)
 
     print(f"[OK] Exported {len(lines)} lines → {output}")
 

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from core.models   import DialogueLine, TranslationStatus
-from core.parser   import parse_file, get_metadata
+from core.parser   import parse_file_with_metadata
 from core.exporter import export_file
 from core.importer import import_translations
 
@@ -87,8 +87,7 @@ STATUS_DOT_COLOR = {
 class FileSession:
     def __init__(self, path: Path) -> None:
         self.path    = path
-        self.lines   = parse_file(path)
-        self.meta    = get_metadata(path)
+        self.lines, self.meta = parse_file_with_metadata(path)
         self.unsaved = False
 
     @property
@@ -100,7 +99,7 @@ class FileSession:
                 if self.meta else self.path.name)
 
     def save(self) -> None:
-        export_file(self.lines, self.path)
+        export_file(self.lines, self.path, metadata=self.meta)
         self.unsaved = False
 
 

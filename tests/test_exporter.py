@@ -10,13 +10,16 @@ Cover:
 - Basic error handling for unsupported formats
 """
 
+from argparse import Namespace
 import csv
 import json
 import pytest
 from pathlib import Path
 
+from cli import cmd_export
 from core.exporter import export_file, EXPORT_COLUMNS
 from core.models import DialogueLine, TranslationStatus
+from core.parser import parse_file
 
 
 # Test data
@@ -110,6 +113,14 @@ def test_export_csv_cyrillic_preserved(tmp_path, sample_lines):
     assert "Ага, только заточить осталось." in content
 
 
+def test_reopen_exported_csv(tmp_path, sample_lines):
+    """The Excel-friendly BOM must not become part of the id header."""
+    path = tmp_path / "scene.csv"
+    export_file(sample_lines, path)
+
+    assert parse_file(path) == sample_lines
+
+
 # XLSX export tests
 
 def test_export_xlsx_creates_file(tmp_path, sample_lines):
@@ -170,6 +181,37 @@ def test_export_json_content(tmp_path, sample_lines):
     assert len(data["lines"]) == 3
     assert data["lines"][0]["speaker"] == "Henry"
     assert data["lines"][1]["status"] == "done"
+
+
+@pytest.mark.parametrize("metadata", [None, {}, {"scene": "港", "extra": {"tags": ["夜"]}}])
+def test_cli_json_round_trip(tmp_path, sample_lines, metadata):
+    path = tmp_path / "scene.JSON"
+    data = {"lines": [line.to_dict() for line in sample_lines]}
+    if metadata is not None:
+        data["metadata"] = metadata
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    cmd_export(Namespace(source=path, output=path))
+
+    assert json.loads(path.read_text(encoding="utf-8")) == data
+
+
+def test_session_save_preserves_scene_and_edit(tmp_path, sample_lines):
+    pytest.importorskip("tkinter")
+    from ui.main_window import FileSession
+
+    path = tmp_path / "scene.json"
+    metadata = {"game": "Skies", "scene": "Dawn", "extra": {"version": 2}}
+    data = {"metadata": metadata, "lines": [line.to_dict() for line in sample_lines]}
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    session = FileSession(path)
+    session.lines[0].translated_text = "Доброе утро!"
+    session.save()
+
+    reopened = FileSession(path)
+    assert reopened.meta == metadata
+    assert reopened.lines[0].translated_text == "Доброе утро!"
 
 
 # Error handling tests
