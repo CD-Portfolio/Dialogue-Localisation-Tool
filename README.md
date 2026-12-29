@@ -67,10 +67,12 @@ How the pieces fit together:
   `translated_text`, `context`, and `status` are optional.
 - `core/exporter.py` writes the six model fields as columns in a fixed order:
   `id, speaker, original_text, translated_text, context, status`. CSV output
-  is UTF-8 with a BOM so it opens correctly in Excel. The Excel output has a
-  styled header row, rows tinted by status (red for untranslated, yellow for
-  in progress, green for done), wrapped text, set column widths, and a frozen
-  header row. JSON output writes the native `lines` structure.
+  is UTF-8 with a BOM so it opens correctly in Excel. The parser accepts CSV
+  with or without this marker. The Excel output has a styled header row,
+  rows tinted by status (red for untranslated, yellow for in progress, green
+  for done), wrapped text, set column widths, and a frozen header row.
+  JSON exports and GUI saves (including autosave) keep the
+  source `metadata` block alongside `lines` when present.
 - `core/importer.py` loads a translated CSV or XLSX file, matches rows to
   source lines by `id`, and updates only `translated_text` and `status`. If a
   row has translated text but no valid status, the line is marked `done`. The
@@ -229,14 +231,9 @@ python -m pytest tests/
 
 The suite covers the parser (JSON and CSV parsing, metadata handling, error
 cases) and the exporter (CSV, XLSX, and JSON output, Cyrillic text, error
-cases). There are no tests yet for the importer, the CLI, or the GUI.
-
-Current result: 23 of 24 tests pass. The one failure is
-`test_unsupported_extension` in `tests/test_parser.py`: the parser does raise
-`ValueError` for an unsupported extension as intended, but the test expects
-the message "Unsupported file format" while the parser's message is
-"Unsupported format: '.txt'", so the message check fails. The behaviour is
-correct; the expected string in the test is out of date.
+cases). JSON round-trip tests cover in-place CLI export and saving an
+edited file through the GUI's file session. The session test requires
+tkinter but does not open a window. The importer has no tests yet.
 
 ## Limitations
 
@@ -252,10 +249,6 @@ correct; the expected string in the test is out of date.
 - Import merges only `translated_text` and `status`, matched by `id`. Edits
   to other columns in the spreadsheet are ignored, and import output can only
   be JSON or CSV. Without `--output`, import overwrites the source file.
-- Exporting to JSON writes only the `lines` block and drops any `metadata`
-  from the source file (import, by contrast, preserves metadata). The GUI
-  save uses the same exporter, so saving a JSON file in the GUI also drops
-  its metadata.
 - Line ids are assumed to be unique and are not checked for duplicates.
 - Status handling differs by format: an invalid status value in JSON raises
   an error, while in CSV it silently falls back to `untranslated`. CSV
@@ -264,7 +257,7 @@ correct; the expected string in the test is out of date.
 - The whole file is loaded into memory as a list, which suits small dialogue
   files rather than very large string tables.
 - The GUI needs a display and tkinter, names Windows fonts (Segoe UI and
-  Consolas) with fallback elsewhere, and has no automated tests.
+  Consolas) with fallback elsewhere, and has no automated widget tests.
 
 ## Related projects
 

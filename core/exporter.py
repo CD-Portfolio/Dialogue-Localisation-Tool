@@ -1,6 +1,6 @@
 """
 core/exporter.py
-Export a list of DialogueLine objects to CSV or Excel (.xlsx).
+Export a list of DialogueLine objects to CSV, Excel (.xlsx), or JSON.
 """
 
 import csv
@@ -25,9 +25,12 @@ EXPORT_COLUMNS = [
 
 # Public API                                                           #
 
-def export_file(lines: List[DialogueLine], path: str | Path) -> None:
+def export_file(
+    lines: List[DialogueLine], path: str | Path, *, metadata: dict | None = None
+) -> None:
     """
     Auto-detect format by extension and export DialogueLine list.
+    Pass metadata to preserve the source JSON block. Spreadsheets use only the lines.
 
     Supported formats:
         .csv   — flat spreadsheet, UTF-8 with BOM (opens correctly in Excel)
@@ -45,7 +48,7 @@ def export_file(lines: List[DialogueLine], path: str | Path) -> None:
     elif ext == ".xlsx":
         _export_xlsx(lines, path)
     elif ext == ".json":
-        _export_json(lines, path)
+        _export_json(lines, path, metadata)
     else:
         raise ValueError(
             f"Unsupported export format: '{ext}'. Expected .csv, .xlsx or .json"
@@ -138,9 +141,10 @@ def _export_xlsx(lines: List[DialogueLine], path: Path) -> None:
 
 # JSON exporter (round-trip)                                           #
 
-def _export_json(lines: List[DialogueLine], path: Path) -> None:
-    data = {
-        "lines": [line.to_dict() for line in lines]
-    }
+def _export_json(lines: List[DialogueLine], path: Path, metadata: dict | None) -> None:
+    data = {}
+    if metadata is not None:
+        data["metadata"] = metadata
+    data["lines"] = [line.to_dict() for line in lines]
     with path.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)

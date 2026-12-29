@@ -33,6 +33,12 @@ def parse_file(path: str | Path) -> List[DialogueLine]:
         ValueError        — unsupported extension
         KeyError          — invalid or incomplete structure
     """
+    lines, _ = parse_file_with_metadata(path)
+    return lines
+
+
+def parse_file_with_metadata(path: str | Path) -> tuple[List[DialogueLine], dict | None]:
+    """Read lines and optional project metadata together. CSV has no metadata."""
     path = Path(path)
 
     if not path.exists():
@@ -43,14 +49,14 @@ def parse_file(path: str | Path) -> List[DialogueLine]:
     if ext == ".json":
         return _parse_json(path)
     if ext == ".csv":
-        return _parse_csv(path)
+        return _parse_csv(path), None
 
     raise ValueError(f"Unsupported format: '{ext}'")
 
 
 # JSON parsing
 
-def _parse_json(path: Path) -> List[DialogueLine]:
+def _parse_json(path: Path) -> tuple[List[DialogueLine], dict | None]:
     """
     Parses native JSON dialogue format.
 
@@ -77,7 +83,7 @@ def _parse_json(path: Path) -> List[DialogueLine]:
                 f"Invalid line structure at index {i} in {path.name}"
             ) from e
 
-    return lines
+    return lines, data.get("metadata")
 
 
 # CSV parsing
@@ -99,7 +105,7 @@ def _parse_csv(path: Path) -> List[DialogueLine]:
     - context
     - status
     """
-    with path.open(encoding="utf-8", newline="") as f:
+    with path.open(encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
 
         if not reader.fieldnames:
